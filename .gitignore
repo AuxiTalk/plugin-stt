@@ -1,0 +1,6 @@
+.env
+/plugin-stt
+bin/
+coverage/
+*.db
+*.log

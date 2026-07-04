@@ -1,0 +1,12 @@
+{
+  "id": "stt",
+  "name": "Speech to Text",
+  "version": "0.1.0",
+  "runtime": "./plugin-stt",
+  "entry": "",
+  "kind": "ai",
+  "permissions": [],
+  "capabilities": [
+    {"name": "stt.transcribe"}
+  ]
+}
