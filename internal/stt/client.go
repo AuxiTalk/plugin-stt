@@ -1,7 +1,6 @@
 package stt
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -10,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"path/filepath"
 	"strings"
 )
 
@@ -52,35 +52,45 @@ func (c *Client) Transcribe(ctx context.Context, input TranscribeInput) (Transcr
 		return TranscribeOutput{}, fmt.Errorf("audio exceeds max size")
 	}
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("model", c.cfg.Model); err != nil {
-		return TranscribeOutput{}, err
-	}
-	if input.Language != "" {
-		_ = writer.WriteField("language", input.Language)
-	}
-	if input.Prompt != "" {
-		_ = writer.WriteField("prompt", input.Prompt)
-	}
-	if input.Temperature != nil {
-		_ = writer.WriteField("temperature", fmt.Sprintf("%g", *input.Temperature))
-	}
-	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, filename))
-	header.Set("Content-Type", contentType)
-	part, err := writer.CreatePart(header)
-	if err != nil {
-		return TranscribeOutput{}, err
-	}
-	if _, err := part.Write(audio); err != nil {
-		return TranscribeOutput{}, err
-	}
-	if err := writer.Close(); err != nil {
-		return TranscribeOutput{}, err
-	}
+	pr, pw := io.Pipe()
+	writer := multipart.NewWriter(pw)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.cfg.BaseURL, "/")+"/audio/transcriptions", &body)
+	go func() {
+		var err error
+		defer func() {
+			writer.Close()
+			if err != nil {
+				pw.CloseWithError(err)
+			} else {
+				pw.Close()
+			}
+		}()
+
+		if err = writer.WriteField("model", c.cfg.Model); err != nil {
+			return
+		}
+		if input.Language != "" {
+			_ = writer.WriteField("language", input.Language)
+		}
+		if input.Prompt != "" {
+			_ = writer.WriteField("prompt", input.Prompt)
+		}
+		if input.Temperature != nil {
+			_ = writer.WriteField("temperature", fmt.Sprintf("%g", *input.Temperature))
+		}
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, filename))
+		header.Set("Content-Type", contentType)
+		var part io.Writer
+		if part, err = writer.CreatePart(header); err != nil {
+			return
+		}
+		if _, err = part.Write(audio); err != nil {
+			return
+		}
+	}()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.cfg.BaseURL, "/")+"/audio/transcriptions", pr)
 	if err != nil {
 		return TranscribeOutput{}, err
 	}
@@ -113,7 +123,9 @@ func (c *Client) loadAudio(ctx context.Context, source string) ([]byte, string, 
 	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
 		return c.downloadAudio(ctx, source)
 	}
-	return nil, "", "", fmt.Errorf("unsupported audio_url scheme")
+	// SSRF / LFI protection: disable local file access entirely. 
+	// Plugins should exchange files via HTTP URLs or Base64 dataURIs.
+	return nil, "", "", fmt.Errorf("local file access (file://) is disabled for security reasons")
 }
 
 func (c *Client) downloadAudio(ctx context.Context, url string) ([]byte, string, string, error) {
@@ -137,7 +149,21 @@ func (c *Client) downloadAudio(ctx context.Context, url string) ([]byte, string,
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	return data, "audio.bin", contentType, nil
+
+	filename := audioFilename(contentType)
+	if filename == "audio.wav" && contentType == "application/octet-stream" {
+		// Se não tem content-type, tenta ver se a URL termina com extensão de áudio conhecida
+		ext := strings.ToLower(filepath.Ext(url))
+		if ext == ".oga" || ext == ".ogg" {
+			filename = "audio.ogg"
+			contentType = "audio/ogg"
+		} else if ext == ".mp3" {
+			filename = "audio.mp3"
+			contentType = "audio/mpeg"
+		}
+	}
+
+	return data, filename, contentType, nil
 }
 
 func decodeDataURL(source string) ([]byte, string, string, error) {
@@ -153,5 +179,26 @@ func decodeDataURL(source string) ([]byte, string, string, error) {
 	if err != nil {
 		return nil, "", "", err
 	}
-	return data, "audio.bin", contentType, nil
+	return data, audioFilename(contentType), contentType, nil
+}
+
+func audioFilename(contentType string) string {
+	switch strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0])) {
+	case "audio/wav", "audio/wave", "audio/x-wav":
+		return "audio.wav"
+	case "audio/mpeg", "audio/mp3", "audio/mpga":
+		return "audio.mp3"
+	case "audio/mp4", "audio/m4a":
+		return "audio.m4a"
+	case "audio/ogg":
+		return "audio.ogg"
+	case "audio/opus":
+		return "audio.opus"
+	case "audio/webm":
+		return "audio.webm"
+	case "audio/flac":
+		return "audio.flac"
+	default:
+		return "audio.wav"
+	}
 }

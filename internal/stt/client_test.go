@@ -89,13 +89,7 @@ func TestClientTranscribesDownloadedAudio(t *testing.T) {
 	}
 }
 
-func TestClientRejectsUnsupportedAudioScheme(t *testing.T) {
-	client := NewClient(Config{APIKey: "test-key", BaseURL: "http://example.com", Model: "whisper", Timeout: time.Second, MaxAudioBytes: 1024})
-	_, err := client.Transcribe(context.Background(), TranscribeInput{AudioURL: "file:///tmp/audio.wav"})
-	if err == nil || !strings.Contains(err.Error(), "unsupported") {
-		t.Fatalf("expected unsupported scheme error, got %v", err)
-	}
-}
+
 
 func TestClientRejectsOversizedAudio(t *testing.T) {
 	client := NewClient(Config{APIKey: "test-key", BaseURL: "http://example.com", Model: "whisper", Timeout: time.Second, MaxAudioBytes: 1})

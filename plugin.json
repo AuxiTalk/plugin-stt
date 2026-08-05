@@ -8,5 +8,59 @@
   "permissions": [],
   "capabilities": [
     {"name": "stt.transcribe"}
-  ]
+  ],
+  "configuration": {
+    "description": "Transcribe audio using a Groq/OpenAI-compatible audio transcription endpoint.",
+    "fields": [
+      {
+        "key": "STT_API_KEY",
+        "label": "API Key",
+        "type": "secret",
+        "required": true,
+        "secret": true,
+        "placeholder": "gsk_...",
+        "description": "Provider API key for audio transcription."
+      },
+      {
+        "key": "STT_BASE_URL",
+        "label": "Base URL",
+        "type": "url",
+        "required": true,
+        "default": "https://api.groq.com/openai/v1",
+        "placeholder": "https://api.groq.com/openai/v1",
+        "description": "OpenAI-compatible API base URL."
+      },
+      {
+        "key": "STT_MODEL",
+        "label": "Model",
+        "type": "text",
+        "required": true,
+        "default": "whisper-large-v3",
+        "placeholder": "whisper-large-v3",
+        "description": "Transcription model."
+      },
+      {
+        "key": "STT_TIMEOUT",
+        "label": "Timeout",
+        "type": "text",
+        "default": "60s",
+        "placeholder": "60s",
+        "description": "HTTP timeout for transcription requests."
+      },
+      {
+        "key": "STT_MAX_AUDIO_BYTES",
+        "label": "Max Audio Bytes",
+        "type": "number",
+        "default": "25000000",
+        "placeholder": "25000000",
+        "description": "Maximum accepted audio size before upload/transcription."
+      }
+    ],
+    "test": {
+      "actionType": "stt.stt.transcribe",
+      "payload": {
+        "audio_url": "testdata/voice-sample.wav"
+      }
+    }
+  }
 }
